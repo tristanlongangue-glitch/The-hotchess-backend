@@ -2,9 +2,7 @@
 The Hot Chess — Backend API (hostable version)
 
 Wraps the code_engine.py logic in a real HTTP API using Flask, with SQLite
-persistence so data survives a server restart (the earlier code_engine.py
-demo was in-memory only — fine for a local simulation, not fine for a live
-server that gets restarted/redeployed).
+persistence so data survives a server restart.
 
 Endpoints (these are what the Shopify extension calls):
   POST /v1/codes/generate   { order_id, store_domain } -> { code }
@@ -24,6 +22,20 @@ from flask import Flask, request, jsonify
 
 app = Flask(__name__)
 DB_PATH = "codes.db"
+
+
+@app.after_request
+def add_cors_headers(response):
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    return response
+
+
+@app.route("/v1/codes/generate", methods=["OPTIONS"])
+@app.route("/v1/codes/activate", methods=["OPTIONS"])
+def handle_preflight():
+    return "", 204
 
 
 def get_db():
@@ -143,5 +155,4 @@ def monthly_report(store_domain):
 init_db()
 
 if __name__ == "__main__":
-    # Local dev only. In production, a real server (gunicorn) runs this — see DEPLOY.md.
     app.run(host="0.0.0.0", port=5000, debug=False)
