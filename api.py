@@ -1,17 +1,12 @@
 """
 The Hot Chess — Backend API (hostable version)
 
-Wraps the code_engine.py logic in a real HTTP API using Flask, with SQLite
-persistence so data survives a server restart.
-
-Endpoints (these are what the Shopify extension calls):
+Endpoints:
   POST /v1/codes/generate   { order_id, store_domain } -> { code }
+  POST /v1/codes/validate   { code }                   -> { valid: true/false, reason }
   POST /v1/codes/activate   { code }                   -> { status }
   GET  /v1/reports/<store_domain>?commission=2.50      -> monthly report JSON
   GET  /health                                          -> simple uptime check
-
-Run locally:   python3 api.py
-Deploy:        see DEPLOY.md in this same folder
 """
 
 import sqlite3
@@ -101,6 +96,27 @@ def generate_code():
     conn.commit()
     conn.close()
     return jsonify({"code": code})
+
+
+@app.route("/v1/codes/validate", methods=["POST", "OPTIONS"])
+def validate_code():
+    if request.method == "OPTIONS":
+        return "", 204
+
+    data = request.get_json(force=True) or {}
+    code = (data.get("code") or "").strip().upper()
+    if not code:
+        return jsonify({"valid": False, "reason": "no_code_provided"}), 400
+
+    conn = get_db()
+    record = conn.execute("SELECT * FROM codes WHERE code = ?", (code,)).fetchone()
+    conn.close()
+
+    if not record:
+        return jsonify({"valid": False, "reason": "not_found"})
+    if record["activated_at"] is not None:
+        return jsonify({"valid": False, "reason": "already_used"})
+    return jsonify({"valid": True})
 
 
 @app.route("/v1/codes/activate", methods=["POST"])
