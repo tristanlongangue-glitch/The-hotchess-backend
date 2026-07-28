@@ -429,6 +429,48 @@ def partner_dashboard(store_domain):
     return Response(html, mimetype="text/html")
 
 
+@app.route("/v1/admin/codes/simulate-payment", methods=["POST"])
+def simulate_payment():
+    # TEST-ONLY UTILITY. Lets Tristan populate the dashboard with fake data to verify
+    # it renders correctly, without needing a real Stripe webhook. Admin-secret protected.
+    if not check_admin(request):
+        return jsonify({"error": "unauthorized"}), 403
+
+    data = request.get_json(force=True) or {}
+    code = (data.get("code") or "").strip().upper()
+    if not code:
+        return jsonify({"error": "code is required"}), 400
+
+    conn = get_db()
+    record = conn.execute("SELECT * FROM codes WHERE code = ?", (code,)).fetchone()
+    if not record:
+        conn.close()
+        return jsonify({"error": "code not found"}), 404
+
+    fake_subscription_id = record["stripe_subscription_id"] or f"sub_test_{code}"
+    new_months = record["months_paid"] + 1
+
+    if record["trial_started_at"] is None:
+        conn.execute(
+            """UPDATE codes SET trial_started_at = ?, stripe_subscription_id = ?,
+               stripe_customer_id = ?, status = 'trial_started' WHERE code = ?""",
+            (now_iso(), fake_subscription_id, "cus_test", code),
+        )
+
+    if record["activated_at"] is None:
+        conn.execute(
+            """UPDATE codes SET activated_at = ?, months_paid = ?, status = 'active_payer'
+               WHERE code = ?""",
+            (now_iso(), new_months, code),
+        )
+    else:
+        conn.execute("UPDATE codes SET months_paid = ? WHERE code = ?", (new_months, code))
+
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "simulated", "code": code, "months_paid": new_months})
+
+
 init_db()
 
 if __name__ == "__main__":
